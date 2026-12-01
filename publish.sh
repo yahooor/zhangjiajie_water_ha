@@ -9,10 +9,11 @@
 set -e
 cd "$(dirname "$0")"
 
-VER=$(python3 -c "import json; print(json.load(open('custom_components/zhangjiajie_water/manifest.json'))['version'])")
+COMMIT=$(git rev-parse refs/heads/main)
+VER=$(git show "$COMMIT:custom_components/zhangjiajie_water/manifest.json" | python3 -c 'import json, sys; print(json.load(sys.stdin)["version"])')
 
 echo ">>> 推送代码到 GitHub..."
-git push origin main
+git push origin "$COMMIT:refs/heads/main"
 
 echo ">>> 创建 GitHub Release v${VER}..."
 export GH_TOKEN=$(git credential fill <<EOF | grep "^password=" | cut -d= -f2
@@ -23,7 +24,7 @@ EOF
 
 gh release create "v${VER}" \
   --repo yahooor/zhangjiajie_water_ha \
-  --target main \
+  --target "$COMMIT" \
   --title "v${VER}" \
   --notes "更新日志见 README：https://github.com/yahooor/zhangjiajie_water_ha#更新日志"
 

@@ -47,6 +47,7 @@
       this._config = config;
       this._entityMap = null;
       this._mapPromise = null;
+      this._ensureEntityMap();
       this._render();
     }
 
@@ -68,23 +69,23 @@
     // ---------- 实体发现 ----------
 
     async _ensureEntityMap() {
-      if (this._entityMap || !this._hass) return;
-      if (!this._mapPromise) {
-        this._mapPromise = this._initEntityMap()
-          .then((map) => {
-            this._entityMap = map;
-            this._render();
-          })
-          .catch((err) => {
-            console.warn("[zjwater-card] 实体发现失败:", err);
-            this._entityMap = {};
-            this._render();
-          })
-          .finally(() => { this._mapPromise = null; });
-      }
+      if (this._entityMap || this._mapPromise || !this._hass || !this._config) return;
+      const pending = this._initEntityMap()
+        .catch((err) => {
+          console.warn("[zjwater-card] 实体发现失败:", err);
+          return {};
+        })
+        .then((map) => {
+          if (this._mapPromise !== pending) return;
+          this._mapPromise = null;
+          this._entityMap = map;
+          this._render();
+        });
+      this._mapPromise = pending;
     }
 
     async _initEntityMap() {
+      const configuredEntity = this._config.entity;
       try {
         const regs = await this._hass.connection.sendMessagePromise({
           type: "config/entity_registry/list",
@@ -101,23 +102,19 @@
           group[key] = reg.entity_id;
           groups.set(reg.config_entry_id, group);
         }
-        let group = null;
-        if (this._config.entity) {
+        if (configuredEntity) {
           const target = regs.find(
-            (r) => r.entity_id === this._config.entity && r.platform === "zhangjiajie_water"
+            (r) => r.entity_id === configuredEntity && r.platform === "zhangjiajie_water"
           );
-          if (target) group = groups.get(target.config_entry_id);
-          else console.warn("[zjwater-card] 配置的 entity 不属于本集成:", this._config.entity);
+          return target ? groups.get(target.config_entry_id) || {} : {};
         }
-        if (!group && groups.size >= 1) {
-          if (groups.size > 1) {
-            console.warn("[zjwater-card] 检测到多个供水账户，默认使用第一个；可在配置中指定 entity 绑定账户");
-          }
-          group = [...groups.values()][0];
+        if (groups.size > 1) {
+          console.warn("[zjwater-card] 检测到多个供水账户，默认使用第一个；可在配置中指定 entity 绑定账户");
         }
-        if (group && group.balance) return group;
+        if (groups.size) return groups.values().next().value;
       } catch (err) {
-        console.warn("[zjwater-card] 实体注册表不可用，回退旧版探测:", err);
+        console.warn("[zjwater-card] 实体注册表不可用:", err);
+        if (configuredEntity) return {};
       }
       // 回退：旧版 _balance 后缀探测（仅适配英文命名/手工重命名的实体）
       const map = {};
@@ -372,7 +369,7 @@
         this._shadow.innerHTML = `<style>${this._getStyles()}</style><ha-card><div class="error-msg">正在检测张家界供水实体...</div></ha-card>`;
         return;
       }
-      if (!this._entityMap.balance) {
+      if (!Object.keys(this._entityMap).length) {
         this._shadow.innerHTML = `<style>${this._getStyles()}</style><ha-card><div class="error-msg">未找到张家界供水传感器实体。请确认集成已配置并完成首次数据刷新；多账户时可在卡片配置中指定 entity。</div></ha-card>`;
         return;
       }
