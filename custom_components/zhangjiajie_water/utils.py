@@ -18,8 +18,13 @@ def safe_float(value, default: float | None = 0.0) -> float | None:
     """安全转换 float，非法值返回 default"""
     try:
         return float(value)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, OverflowError):
         return default
+
+
+def _finite_float(value) -> float | None:
+    number = safe_float(value, None)
+    return number if number is not None and math.isfinite(number) else None
 
 
 def format_reading_month(raw: str) -> str:
@@ -64,8 +69,8 @@ def sum_annual(records: list, year: str) -> tuple[float, float]:
     usage = 0.0
     bill = 0.0
     for rec in year_records(records, year):
-        usage += safe_float(rec.get("sl", 0), 0.0) or 0.0
-        bill += safe_float(rec.get("hjfy", 0), 0.0) or 0.0
+        usage += _finite_float(rec.get("sl")) or 0.0
+        bill += _finite_float(rec.get("hjfy")) or 0.0
     return round(usage, 2), round(bill, 2)
 
 
@@ -137,12 +142,12 @@ def derive_payment(records: list) -> dict:
     latest = records[0]
     raw_sfsj = latest.get("sfsj", "")
     return {
-        "balance": safe_float(latest.get("bcye"), 0.0),
-        "previous_balance": safe_float(latest.get("scye"), 0.0),
+        "balance": _finite_float(latest.get("bcye")),
+        "previous_balance": _finite_float(latest.get("scye")),
         "invoice_code": latest.get("kphm", ""),
         "last_payment_date": raw_sfsj[:10] if raw_sfsj else None,
         "last_payment_time": parse_payment_datetime(raw_sfsj),
-        "last_payment_amount": safe_float(latest.get("jfje"), 0.0),
+        "last_payment_amount": _finite_float(latest.get("jfje")),
         "_payment_records": records,
     }
 
@@ -163,12 +168,12 @@ def payment_history_attributes(data: dict) -> dict[str, Any]:
     """最近五笔缴费的展示属性，结算账期与实际缴费时间分开保留。"""
     recent = []
     for rec in data.get("_payment_records", [])[:5]:
-        after = safe_float(rec.get("bcye"), None)
-        before = safe_float(rec.get("scye"), None)
+        after = _finite_float(rec.get("bcye"))
+        before = _finite_float(rec.get("scye"))
         change = round(after - before, 2) if after is not None and before is not None else None
         item = {
             "time": rec.get("sfsj", ""),
-            "amount": safe_float(rec.get("jfje"), None),
+            "amount": _finite_float(rec.get("jfje")),
             "balance_before": before,
             "balance_after": after,
             "balance_change": change,

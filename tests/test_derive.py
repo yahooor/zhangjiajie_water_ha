@@ -91,6 +91,22 @@ def test_synthetic_payment_derivation_golden():
     assert timestamps == sorted(timestamps, reverse=True)
 
 
+def test_annual_sums_ignore_nonfinite_amounts():
+    rows = [
+        {"ysny": "204001", "sl": "nan", "hjfy": "inf"},
+        {"ysny": "204002", "sl": "4.5", "hjfy": "9"},
+    ]
+    assert utils.sum_annual(rows, "2040") == (4.5, 9.0)
+
+
+def test_payment_distinguishes_missing_amounts_from_recorded_zero():
+    missing = utils.derive_payment([{"bcye": None, "scye": "NaN", "jfje": ""}])
+    zero = utils.derive_payment([{"bcye": "0", "scye": 0, "jfje": 0}])
+    fields = ("balance", "previous_balance", "last_payment_amount")
+    assert [missing[field] for field in fields] == [None, None, None]
+    assert [zero[field] for field in fields] == [0.0, 0.0, 0.0]
+
+
 def test_payment_attributes_distinguish_accounting_month_and_payment_time():
     records = [
         {"xzyf": "20400531", "sfsj": "2040-06-01 04:30:00", "jfje": 0, "scye": 25.0, "bcye": 10.0},
